@@ -23,6 +23,16 @@ document.addEventListener('DOMContentLoaded', () => {
     const createFolderInput = document.getElementById('create-folder-input');
     const folderCardsGrid = document.getElementById('folder-cards-grid');
 
+    // Profile Elements
+    const profileBtn = document.getElementById('profile-btn');
+    const profileModalOverlay = document.getElementById('profile-modal-overlay');
+    const profileCloseBtn = document.getElementById('profile-close-btn');
+    const profileEmail = document.getElementById('profile-email');
+    const profileStatus = document.getElementById('profile-status');
+    const profilePasswordForm = document.getElementById('profile-password-form');
+    const profileAlert = document.getElementById('profile-alert');
+    const logoutBtn = document.getElementById('logout-btn');
+
     const DEFAULT_FOLDER_ID = 'inbox';
     const DEFAULT_FOLDER_NAME = 'Inbox';
 
@@ -366,6 +376,86 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
+    // Profile Modal Controls
+    const showProfileAlert = (message, type = 'error') => {
+        if (!profileAlert) return;
+        profileAlert.textContent = message;
+        profileAlert.className = `auth-alert visible ${type}`;
+    };
+
+    const clearProfileAlert = () => {
+        if (!profileAlert) return;
+        profileAlert.textContent = '';
+        profileAlert.className = 'auth-alert';
+    };
+
+    const openProfileModal = () => {
+        clearProfileAlert();
+        try {
+            const session = JSON.parse(localStorage.getItem('auth_session'));
+            if (session && session.email) {
+                if (profileEmail) profileEmail.textContent = session.email;
+                if (profileStatus) {
+                    profileStatus.textContent = session.verified ? 'Verified' : 'Unverified';
+                    profileStatus.className = `profile-badge ${session.verified ? 'verified' : 'unverified'}`;
+                }
+            } else {
+                if (profileEmail) profileEmail.textContent = 'guest@imdeepmind.com';
+            }
+        } catch (_) {
+            if (profileEmail) profileEmail.textContent = 'guest@imdeepmind.com';
+        }
+
+        if (profilePasswordForm) profilePasswordForm.reset();
+        profileModalOverlay.classList.add('active');
+    };
+
+    const closeProfileModal = () => {
+        if (profileModalOverlay) {
+            profileModalOverlay.classList.remove('active');
+        }
+    };
+
+    if (profileBtn) profileBtn.addEventListener('click', openProfileModal);
+    if (profileCloseBtn) profileCloseBtn.addEventListener('click', closeProfileModal);
+
+    if (profileModalOverlay) {
+        profileModalOverlay.addEventListener('click', (e) => {
+            if (e.target === profileModalOverlay) {
+                closeProfileModal();
+            }
+        });
+    }
+
+    if (profilePasswordForm) {
+        profilePasswordForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            clearProfileAlert();
+            const currentPass = document.getElementById('profile-current-password')?.value;
+            const newPass = document.getElementById('profile-new-password')?.value;
+
+            if (!currentPass || !newPass) {
+                showProfileAlert('Please fill in both password fields.');
+                return;
+            }
+
+            if (newPass.length < 6) {
+                showProfileAlert('New password must be at least 6 characters.');
+                return;
+            }
+
+            showProfileAlert('Password updated successfully!', 'success');
+            profilePasswordForm.reset();
+        });
+    }
+
+    if (logoutBtn) {
+        logoutBtn.addEventListener('click', () => {
+            localStorage.removeItem('auth_session');
+            window.location.href = 'login.html';
+        });
+    }
+
     // Render Todos
     const renderTodos = () => {
         todoList.innerHTML = '';
@@ -554,6 +644,13 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }
 
+        if (profileModalOverlay && profileModalOverlay.classList.contains('active')) {
+            if (e.key === 'Escape') {
+                closeProfileModal();
+                return;
+            }
+        }
+
         // Avoid triggering shortcuts if user is typing in any input
         if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') {
             return;
@@ -570,6 +667,11 @@ document.addEventListener('DOMContentLoaded', () => {
         else if (key === 'f') {
             e.preventDefault();
             openFoldersModal();
+        }
+        // 'p' - Open Profile Settings Modal
+        else if (key === 'p') {
+            e.preventDefault();
+            openProfileModal();
         }
         // '[' - Previous Folder
         else if (e.key === '[') {

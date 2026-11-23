@@ -67,6 +67,13 @@
                 <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
             </svg>
         </button>
+        <button id="profile-btn" class="icon-btn profile-btn" aria-label="Open profile settings">
+            <!-- User Icon -->
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                <circle cx="12" cy="7" r="4"></circle>
+            </svg>
+        </button>
     </nav>
 
     <main id="app">
@@ -113,6 +120,48 @@
             <div class="modal-actions">
                 <button id="cancel-btn" class="text-btn">Cancel</button>
                 <button id="confirm-btn" class="primary-btn">Add Task</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal for Profile Settings -->
+    <div id="profile-modal-overlay" class="modal-overlay">
+        <div class="modal-content profile-modal-content">
+            <div class="folders-modal-title">Profile Settings</div>
+
+            <div id="profile-alert" class="auth-alert" role="alert"></div>
+
+            <div class="profile-info-section">
+                <div class="profile-detail-row">
+                    <span class="profile-label">Email</span>
+                    <span class="profile-value" id="profile-email">user@example.com</span>
+                </div>
+                <div class="profile-detail-row">
+                    <span class="profile-label">Account Status</span>
+                    <span class="profile-badge verified" id="profile-status">Verified</span>
+                </div>
+                <div class="profile-detail-row">
+                    <span class="profile-label">Auth Provider</span>
+                    <span class="profile-value" id="profile-provider">Email & Password</span>
+                </div>
+            </div>
+
+            <form id="profile-password-form" class="profile-password-form">
+                <div class="profile-section-title">Change Password</div>
+                <div class="auth-field">
+                    <input type="password" id="profile-current-password" class="auth-input" placeholder="Current password" autocomplete="current-password" required>
+                </div>
+                <div class="auth-field">
+                    <input type="password" id="profile-new-password" class="auth-input" placeholder="New password (min 6 chars)" autocomplete="new-password" required minlength="6">
+                </div>
+                <div class="profile-actions">
+                    <button type="submit" class="primary-btn">Update Password</button>
+                </div>
+            </form>
+
+            <div class="profile-danger-zone">
+                <button type="button" id="logout-btn" class="danger-outline-btn">Sign Out</button>
+                <button type="button" id="profile-close-btn" class="text-btn">Close</button>
             </div>
         </div>
     </div>
