@@ -137,6 +137,10 @@
                     <span class="profile-value" id="profile-email">user@example.com</span>
                 </div>
                 <div class="profile-detail-row">
+                    <span class="profile-label">User ID</span>
+                    <span class="profile-value" id="profile-user-id">-</span>
+                </div>
+                <div class="profile-detail-row">
                     <span class="profile-label">Account Status</span>
                     <span class="profile-badge verified" id="profile-status">Verified</span>
                 </div>
@@ -154,13 +158,17 @@
                 <div class="auth-field">
                     <input type="password" id="profile-new-password" class="auth-input" placeholder="New password (min 6 chars)" autocomplete="new-password" required minlength="6">
                 </div>
+                <div class="auth-field">
+                    <input type="password" id="profile-confirm-password" class="auth-input" placeholder="Confirm new password" autocomplete="new-password" required minlength="6">
+                </div>
                 <div class="profile-actions">
-                    <button type="submit" class="primary-btn">Update Password</button>
+                    <button type="submit" id="profile-password-submit-btn" class="primary-btn">Update Password</button>
                 </div>
             </form>
 
             <div class="profile-danger-zone">
                 <button type="button" id="logout-btn" class="danger-outline-btn">Sign Out</button>
+                <button type="button" id="delete-account-btn" class="text-btn" style="color: var(--ifm-color-primary); font-size: 0.8rem;">Delete Account</button>
                 <button type="button" id="profile-close-btn" class="text-btn">Close</button>
             </div>
         </div>

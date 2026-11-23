@@ -56,6 +56,8 @@ document.addEventListener('DOMContentLoaded', () => {
         showAlert('Registration initiated. Please verify your email.', 'success');
     } else if (urlParams.get('reset') === 'true') {
         showAlert('Password reset successfully! Please sign in with your new password.', 'success');
+    } else if (urlParams.get('deleted') === 'true') {
+        showAlert('Your account has been deleted.', 'success');
     }
 
     // Backend API Base URL
@@ -142,21 +144,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     const meData = await meRes.json().catch(() => null);
                     if (meRes.ok && meData?.data) {
                         localStorage.setItem('auth_user', JSON.stringify(meData.data));
-                        localStorage.setItem('auth_session', JSON.stringify({
-                            email: meData.data.username || email,
-                            token: accessToken,
-                            verified: meData.data.verified ?? true,
-                            provider: meData.data.provider || 'up-auth',
-                        }));
                     }
-                } catch (_) {
-                    localStorage.setItem('auth_session', JSON.stringify({
-                        email: email,
-                        token: accessToken,
-                        verified: true,
-                        provider: 'up-auth',
-                    }));
-                }
+                } catch (_) {}
 
                 showAlert('Sign in successful! Redirecting...', 'success');
 

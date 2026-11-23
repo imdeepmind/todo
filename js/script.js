@@ -8,6 +8,22 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
     }
 
+    // Verify token validity with backend on initial load
+    fetch(`${API_BASE_URL}/auth/user/me`, {
+        headers: { 'Authorization': `Bearer ${token}` },
+    }).then(async (res) => {
+        if (res.status === 401) {
+            localStorage.removeItem('auth_token');
+            localStorage.removeItem('auth_user');
+            window.location.href = 'login.html';
+        } else {
+            const json = await res.json().catch(() => null);
+            if (json?.data) {
+                localStorage.setItem('auth_user', JSON.stringify(json.data));
+            }
+        }
+    }).catch(() => {});
+
     const todoList = document.getElementById('todo-list');
     const emptyState = document.getElementById('empty-state');
     const addBtn = document.getElementById('add-btn');
@@ -37,10 +53,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const profileModalOverlay = document.getElementById('profile-modal-overlay');
     const profileCloseBtn = document.getElementById('profile-close-btn');
     const profileEmail = document.getElementById('profile-email');
+    const profileUserId = document.getElementById('profile-user-id');
     const profileStatus = document.getElementById('profile-status');
     const profilePasswordForm = document.getElementById('profile-password-form');
     const profileAlert = document.getElementById('profile-alert');
     const logoutBtn = document.getElementById('logout-btn');
+    const deleteAccountBtn = document.getElementById('delete-account-btn');
 
     const DEFAULT_FOLDER_ID = 'inbox';
     const DEFAULT_FOLDER_NAME = 'Inbox';
@@ -400,43 +418,62 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const openProfileModal = async () => {
         clearProfileAlert();
+        const authToken = localStorage.getItem('auth_token');
+        if (!authToken) {
+            window.location.href = 'login.html';
+            return;
+        }
+
+        // Populate from cached user info first
         try {
-            const user = JSON.parse(localStorage.getItem('auth_user'));
-            const session = JSON.parse(localStorage.getItem('auth_session'));
-            const email = user?.username || session?.email || 'user@example.com';
-            const isVerified = user?.verified ?? session?.verified ?? true;
-            const provider = user?.provider || session?.provider || 'up-auth';
+            const cachedUser = JSON.parse(localStorage.getItem('auth_user'));
+            const email = cachedUser?.username || 'user@example.com';
+            const userId = cachedUser?.id ? `#${cachedUser.id}` : '-';
+            const isVerified = cachedUser?.verified ?? true;
+            const provider = cachedUser?.provider || 'up-auth';
 
             if (profileEmail) profileEmail.textContent = email;
+            if (profileUserId) profileUserId.textContent = userId;
             if (profileStatus) {
                 profileStatus.textContent = isVerified ? 'Verified' : 'Unverified';
                 profileStatus.className = `profile-badge ${isVerified ? 'verified' : 'unverified'}`;
             }
             const profileProvider = document.getElementById('profile-provider');
             if (profileProvider) profileProvider.textContent = provider === 'up-auth' ? 'Email & Password' : provider;
-
-            // Refresh user profile from backend
-            const authToken = localStorage.getItem('auth_token');
-            if (authToken) {
-                fetch(`${API_BASE_URL}/auth/user/me`, {
-                    headers: { 'Authorization': `Bearer ${authToken}` },
-                }).then(r => r.json()).then(res => {
-                    if (res?.data) {
-                        localStorage.setItem('auth_user', JSON.stringify(res.data));
-                        if (profileEmail) profileEmail.textContent = res.data.username;
-                        if (profileStatus) {
-                            profileStatus.textContent = res.data.verified ? 'Verified' : 'Unverified';
-                            profileStatus.className = `profile-badge ${res.data.verified ? 'verified' : 'unverified'}`;
-                        }
-                    }
-                }).catch(() => {});
-            }
-        } catch (_) {
-            if (profileEmail) profileEmail.textContent = 'user@example.com';
-        }
+        } catch (_) {}
 
         if (profilePasswordForm) profilePasswordForm.reset();
         profileModalOverlay.classList.add('active');
+
+        // Fetch fresh profile from backend
+        try {
+            const response = await fetch(`${API_BASE_URL}/auth/user/me`, {
+                headers: { 'Authorization': `Bearer ${authToken}` },
+            });
+
+            if (response.status === 401) {
+                localStorage.removeItem('auth_token');
+                localStorage.removeItem('auth_user');
+                window.location.href = 'login.html';
+                return;
+            }
+
+            const json = await response.json().catch(() => null);
+            if (json?.data) {
+                const u = json.data;
+                localStorage.setItem('auth_user', JSON.stringify(u));
+                if (profileEmail) profileEmail.textContent = u.username;
+                if (profileUserId) profileUserId.textContent = `#${u.id}`;
+                if (profileStatus) {
+                    profileStatus.textContent = u.verified ? 'Verified' : 'Unverified';
+                    profileStatus.className = `profile-badge ${u.verified ? 'verified' : 'unverified'}`;
+                }
+                const profileProvider = document.getElementById('profile-provider');
+                if (profileProvider) profileProvider.textContent = u.provider === 'up-auth' ? 'Email & Password' : u.provider;
+            }
+        } catch (err) {
+            // Keep cached display if offline
+        }
     };
 
     const closeProfileModal = () => {
@@ -462,15 +499,21 @@ document.addEventListener('DOMContentLoaded', () => {
             clearProfileAlert();
             const currentPass = document.getElementById('profile-current-password')?.value;
             const newPass = document.getElementById('profile-new-password')?.value;
-            const submitBtn = profilePasswordForm.querySelector('button[type="submit"]');
+            const confirmPass = document.getElementById('profile-confirm-password')?.value;
+            const submitBtn = document.getElementById('profile-password-submit-btn') || profilePasswordForm.querySelector('button[type="submit"]');
 
-            if (!currentPass || !newPass) {
-                showProfileAlert('Please fill in both password fields.');
+            if (!currentPass || !newPass || !confirmPass) {
+                showProfileAlert('Please fill in all password fields.');
                 return;
             }
 
             if (newPass.length < 6) {
                 showProfileAlert('New password must be at least 6 characters.');
+                return;
+            }
+
+            if (newPass !== confirmPass) {
+                showProfileAlert('New passwords do not match.');
                 return;
             }
 
@@ -518,11 +561,54 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    if (deleteAccountBtn) {
+        deleteAccountBtn.addEventListener('click', async () => {
+            const confirmed = window.confirm('Are you sure you want to permanently delete your account? All your tasks and folders will be deleted permanently.');
+            if (!confirmed) return;
+
+            const authToken = localStorage.getItem('auth_token');
+            if (!authToken) {
+                window.location.href = 'login.html';
+                return;
+            }
+
+            deleteAccountBtn.disabled = true;
+            deleteAccountBtn.textContent = 'Deleting...';
+
+            try {
+                const response = await fetch(`${API_BASE_URL}/auth/user/me`, {
+                    method: 'DELETE',
+                    headers: {
+                        'Authorization': `Bearer ${authToken}`,
+                    },
+                });
+
+                const data = await response.json().catch(() => null);
+
+                if (!response.ok) {
+                    const message = data?.message || 'Failed to delete account.';
+                    showProfileAlert(message);
+                    deleteAccountBtn.disabled = false;
+                    deleteAccountBtn.textContent = 'Delete Account';
+                } else {
+                    localStorage.removeItem('auth_token');
+                    localStorage.removeItem('auth_user');
+                    localStorage.removeItem('todos');
+                    localStorage.removeItem('folders');
+                    window.location.href = 'login.html?deleted=true';
+                }
+            } catch (err) {
+                showProfileAlert('Unable to connect to the backend server.');
+                deleteAccountBtn.disabled = false;
+                deleteAccountBtn.textContent = 'Delete Account';
+            }
+        });
+    }
+
     if (logoutBtn) {
         logoutBtn.addEventListener('click', () => {
             localStorage.removeItem('auth_token');
             localStorage.removeItem('auth_user');
-            localStorage.removeItem('auth_session');
             window.location.href = 'login.html';
         });
     }
