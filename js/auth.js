@@ -64,12 +64,14 @@ document.addEventListener('DOMContentLoaded', () => {
     // Handle Login Page
     const loginForm = document.getElementById('login-form');
     if (loginForm) {
-        loginForm.addEventListener('submit', (e) => {
+        loginForm.addEventListener('submit', async (e) => {
             e.preventDefault();
             clearAlert();
 
             const emailInput = document.getElementById('login-email');
             const passwordInput = document.getElementById('login-password');
+            const submitBtn = loginForm.querySelector('button[type="submit"]');
+
             const email = emailInput ? emailInput.value.trim() : '';
             const password = passwordInput ? passwordInput.value : '';
 
@@ -78,19 +80,96 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
 
-            // Simulate login success in Phase 1
-            showAlert('Signing in...', 'success');
-            const mockSession = {
-                email: email,
-                token: 'mock-auth-token-' + Date.now(),
-                verified: true,
-                provider: 'up-auth'
-            };
-            localStorage.setItem('auth_session', JSON.stringify(mockSession));
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.textContent = 'Signing In...';
+            }
 
-            setTimeout(() => {
-                window.location.href = 'index.html';
-            }, 500);
+            try {
+                const response = await fetch(`${API_BASE_URL}/auth/login`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        username: email,
+                        password: password,
+                    }),
+                });
+
+                const data = await response.json().catch(() => null);
+
+                if (!response.ok) {
+                    const message = data?.message || 'Invalid username or password.';
+                    if (message.toLowerCase().includes('not verified')) {
+                        sessionStorage.setItem('pending_verification_email', email);
+                        const alertEl = document.getElementById('auth-alert');
+                        if (alertEl) {
+                            alertEl.innerHTML = `Account is not verified. <a href="verify-otp.html?email=${encodeURIComponent(email)}" class="auth-link">Verify email now</a>`;
+                            alertEl.className = 'auth-alert visible error';
+                        } else {
+                            showAlert(message);
+                        }
+                    } else {
+                        showAlert(message);
+                    }
+                    if (submitBtn) {
+                        submitBtn.disabled = false;
+                        submitBtn.textContent = 'Sign In';
+                    }
+                    return;
+                }
+
+                const accessToken = data?.data?.accessToken;
+                if (!accessToken) {
+                    showAlert('Authentication failed: no access token received.');
+                    if (submitBtn) {
+                        submitBtn.disabled = false;
+                        submitBtn.textContent = 'Sign In';
+                    }
+                    return;
+                }
+
+                localStorage.setItem('auth_token', accessToken);
+
+                // Fetch user profile from backend
+                try {
+                    const meRes = await fetch(`${API_BASE_URL}/auth/user/me`, {
+                        headers: {
+                            'Authorization': `Bearer ${accessToken}`,
+                        },
+                    });
+                    const meData = await meRes.json().catch(() => null);
+                    if (meRes.ok && meData?.data) {
+                        localStorage.setItem('auth_user', JSON.stringify(meData.data));
+                        localStorage.setItem('auth_session', JSON.stringify({
+                            email: meData.data.username || email,
+                            token: accessToken,
+                            verified: meData.data.verified ?? true,
+                            provider: meData.data.provider || 'up-auth',
+                        }));
+                    }
+                } catch (_) {
+                    localStorage.setItem('auth_session', JSON.stringify({
+                        email: email,
+                        token: accessToken,
+                        verified: true,
+                        provider: 'up-auth',
+                    }));
+                }
+
+                showAlert('Sign in successful! Redirecting...', 'success');
+
+                setTimeout(() => {
+                    window.location.href = 'index.html';
+                }, 600);
+            } catch (err) {
+                showAlert('Unable to connect to the backend server. Please verify it is running.');
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = 'Sign In';
+                }
+            }
         });
     }
 
@@ -311,11 +390,12 @@ document.addEventListener('DOMContentLoaded', () => {
     // Handle Forgot Password Page
     const forgotForm = document.getElementById('forgot-form');
     if (forgotForm) {
-        forgotForm.addEventListener('submit', (e) => {
+        forgotForm.addEventListener('submit', async (e) => {
             e.preventDefault();
             clearAlert();
 
             const emailInput = document.getElementById('forgot-email');
+            const submitBtn = forgotForm.querySelector('button[type="submit"]');
             const email = emailInput ? emailInput.value.trim() : '';
 
             if (!email) {
@@ -323,12 +403,52 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
 
-            sessionStorage.setItem('pending_reset_email', email);
-            showAlert('Verification code sent! Redirecting...', 'success');
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.textContent = 'Sending Code...';
+            }
 
-            setTimeout(() => {
-                window.location.href = `reset-password.html?email=${encodeURIComponent(email)}`;
-            }, 600);
+            try {
+                const response = await fetch(`${API_BASE_URL}/auth/forgot-password`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        username: email,
+                    }),
+                });
+
+                const data = await response.json().catch(() => null);
+
+                if (!response.ok) {
+                    const errorMsg = data?.message || 'Failed to send reset code. Please check your email.';
+                    showAlert(errorMsg);
+                    if (submitBtn) {
+                        submitBtn.disabled = false;
+                        submitBtn.textContent = 'Send Reset Code';
+                    }
+                    return;
+                }
+
+                const ulid = data?.data?.ulid;
+                if (ulid) {
+                    sessionStorage.setItem('pending_reset_ulid', ulid);
+                }
+                sessionStorage.setItem('pending_reset_email', email);
+
+                showAlert('Verification code sent! Redirecting to password reset...', 'success');
+
+                setTimeout(() => {
+                    window.location.href = `reset-password.html?email=${encodeURIComponent(email)}`;
+                }, 800);
+            } catch (err) {
+                showAlert('Unable to connect to the backend server. Please verify it is running.');
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = 'Send Reset Code';
+                }
+            }
         });
     }
 
@@ -337,23 +457,29 @@ document.addEventListener('DOMContentLoaded', () => {
     if (resetPasswordForm) {
         const resetTargetEmailEl = document.getElementById('reset-target-email');
         const emailFromParam = urlParams.get('email');
-        const resetEmail = emailFromParam || sessionStorage.getItem('pending_reset_email') || 'your email';
+        const resetEmail = emailFromParam || sessionStorage.getItem('pending_reset_email') || '';
 
-        if (resetTargetEmailEl) {
+        if (resetTargetEmailEl && resetEmail) {
             resetTargetEmailEl.textContent = resetEmail;
         }
 
-        resetPasswordForm.addEventListener('submit', (e) => {
+        resetPasswordForm.addEventListener('submit', async (e) => {
             e.preventDefault();
             clearAlert();
 
             const otpInput = document.getElementById('reset-otp-input');
             const newPasswordInput = document.getElementById('reset-new-password');
             const confirmPasswordInput = document.getElementById('reset-confirm-password');
+            const submitBtn = resetPasswordForm.querySelector('button[type="submit"]');
 
             const otp = otpInput ? otpInput.value.trim() : '';
             const newPassword = newPasswordInput ? newPasswordInput.value : '';
             const confirmPassword = confirmPasswordInput ? confirmPasswordInput.value : '';
+
+            if (!resetEmail) {
+                showAlert('Missing reset email. Please start from the forgot password page.');
+                return;
+            }
 
             if (!otp || !newPassword || !confirmPassword) {
                 showAlert('Please fill in all fields.');
@@ -375,18 +501,105 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
 
-            showAlert('Password reset successfully! Redirecting to sign in...', 'success');
+            let ulid = sessionStorage.getItem('pending_reset_ulid');
+            if (!ulid) {
+                showAlert('No active reset session. Click "Resend OTP" to request a new code.');
+                return;
+            }
 
-            setTimeout(() => {
-                window.location.href = 'login.html?reset=true';
-            }, 700);
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.textContent = 'Resetting Password...';
+            }
+
+            try {
+                const response = await fetch(`${API_BASE_URL}/auth/forgot-password/verify/otp`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        username: resetEmail,
+                        ulid: ulid,
+                        otp: otp,
+                        newPassword: newPassword,
+                    }),
+                });
+
+                const data = await response.json().catch(() => null);
+
+                if (!response.ok) {
+                    const errorMsg = data?.message || 'Invalid or expired verification code.';
+                    showAlert(errorMsg);
+                    if (submitBtn) {
+                        submitBtn.disabled = false;
+                        submitBtn.textContent = 'Reset Password';
+                    }
+                    return;
+                }
+
+                sessionStorage.removeItem('pending_reset_email');
+                sessionStorage.removeItem('pending_reset_ulid');
+
+                showAlert('Password reset successfully! Redirecting to sign in...', 'success');
+
+                setTimeout(() => {
+                    window.location.href = 'login.html?reset=true';
+                }, 800);
+            } catch (err) {
+                showAlert('Unable to connect to the backend server. Please verify it is running.');
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = 'Reset Password';
+                }
+            }
         });
 
         const resendResetBtn = document.getElementById('resend-reset-otp-btn');
         if (resendResetBtn) {
-            resendResetBtn.addEventListener('click', () => {
+            resendResetBtn.addEventListener('click', async () => {
                 clearAlert();
-                showAlert(`A new password reset code has been sent to ${resetEmail}.`, 'success');
+
+                if (!resetEmail) {
+                    showAlert('Missing reset email. Please return to the forgot password page.');
+                    return;
+                }
+
+                resendResetBtn.disabled = true;
+                const originalText = resendResetBtn.textContent;
+                resendResetBtn.textContent = 'Sending...';
+
+                try {
+                    const response = await fetch(`${API_BASE_URL}/auth/forgot-password/resend/otp`, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                        },
+                        body: JSON.stringify({
+                            username: resetEmail,
+                        }),
+                    });
+
+                    const data = await response.json().catch(() => null);
+
+                    if (!response.ok) {
+                        const errorMsg = data?.message || 'Failed to resend code. Please try again.';
+                        showAlert(errorMsg);
+                    } else {
+                        const newUlid = data?.data?.ulid;
+                        if (newUlid) {
+                            sessionStorage.setItem('pending_reset_ulid', newUlid);
+                        }
+                        showAlert(`A new password reset code has been sent to ${resetEmail}.`, 'success');
+                    }
+                } catch (err) {
+                    showAlert('Unable to connect to the backend server.');
+                } finally {
+                    setTimeout(() => {
+                        resendResetBtn.disabled = false;
+                        resendResetBtn.textContent = originalText;
+                    }, 3000);
+                }
             });
         }
     }

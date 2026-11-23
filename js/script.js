@@ -1,4 +1,13 @@
 document.addEventListener('DOMContentLoaded', () => {
+    const API_BASE_URL = 'http://127.0.0.1:4001/api/v1';
+
+    // Route Protection: verify authenticated session
+    const token = localStorage.getItem('auth_token');
+    if (!token) {
+        window.location.href = 'login.html';
+        return;
+    }
+
     const todoList = document.getElementById('todo-list');
     const emptyState = document.getElementById('empty-state');
     const addBtn = document.getElementById('add-btn');
@@ -389,21 +398,41 @@ document.addEventListener('DOMContentLoaded', () => {
         profileAlert.className = 'auth-alert';
     };
 
-    const openProfileModal = () => {
+    const openProfileModal = async () => {
         clearProfileAlert();
         try {
+            const user = JSON.parse(localStorage.getItem('auth_user'));
             const session = JSON.parse(localStorage.getItem('auth_session'));
-            if (session && session.email) {
-                if (profileEmail) profileEmail.textContent = session.email;
-                if (profileStatus) {
-                    profileStatus.textContent = session.verified ? 'Verified' : 'Unverified';
-                    profileStatus.className = `profile-badge ${session.verified ? 'verified' : 'unverified'}`;
-                }
-            } else {
-                if (profileEmail) profileEmail.textContent = 'guest@imdeepmind.com';
+            const email = user?.username || session?.email || 'user@example.com';
+            const isVerified = user?.verified ?? session?.verified ?? true;
+            const provider = user?.provider || session?.provider || 'up-auth';
+
+            if (profileEmail) profileEmail.textContent = email;
+            if (profileStatus) {
+                profileStatus.textContent = isVerified ? 'Verified' : 'Unverified';
+                profileStatus.className = `profile-badge ${isVerified ? 'verified' : 'unverified'}`;
+            }
+            const profileProvider = document.getElementById('profile-provider');
+            if (profileProvider) profileProvider.textContent = provider === 'up-auth' ? 'Email & Password' : provider;
+
+            // Refresh user profile from backend
+            const authToken = localStorage.getItem('auth_token');
+            if (authToken) {
+                fetch(`${API_BASE_URL}/auth/user/me`, {
+                    headers: { 'Authorization': `Bearer ${authToken}` },
+                }).then(r => r.json()).then(res => {
+                    if (res?.data) {
+                        localStorage.setItem('auth_user', JSON.stringify(res.data));
+                        if (profileEmail) profileEmail.textContent = res.data.username;
+                        if (profileStatus) {
+                            profileStatus.textContent = res.data.verified ? 'Verified' : 'Unverified';
+                            profileStatus.className = `profile-badge ${res.data.verified ? 'verified' : 'unverified'}`;
+                        }
+                    }
+                }).catch(() => {});
             }
         } catch (_) {
-            if (profileEmail) profileEmail.textContent = 'guest@imdeepmind.com';
+            if (profileEmail) profileEmail.textContent = 'user@example.com';
         }
 
         if (profilePasswordForm) profilePasswordForm.reset();
@@ -428,11 +457,12 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     if (profilePasswordForm) {
-        profilePasswordForm.addEventListener('submit', (e) => {
+        profilePasswordForm.addEventListener('submit', async (e) => {
             e.preventDefault();
             clearProfileAlert();
             const currentPass = document.getElementById('profile-current-password')?.value;
             const newPass = document.getElementById('profile-new-password')?.value;
+            const submitBtn = profilePasswordForm.querySelector('button[type="submit"]');
 
             if (!currentPass || !newPass) {
                 showProfileAlert('Please fill in both password fields.');
@@ -444,13 +474,54 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
 
-            showProfileAlert('Password updated successfully!', 'success');
-            profilePasswordForm.reset();
+            const authToken = localStorage.getItem('auth_token');
+            if (!authToken) {
+                window.location.href = 'login.html';
+                return;
+            }
+
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.textContent = 'Updating...';
+            }
+
+            try {
+                const response = await fetch(`${API_BASE_URL}/auth/change-password`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${authToken}`,
+                    },
+                    body: JSON.stringify({
+                        existingPassword: currentPass,
+                        newPassword: newPass,
+                    }),
+                });
+
+                const data = await response.json().catch(() => null);
+
+                if (!response.ok) {
+                    const message = data?.message || 'Failed to update password.';
+                    showProfileAlert(message);
+                } else {
+                    showProfileAlert('Password updated successfully!', 'success');
+                    profilePasswordForm.reset();
+                }
+            } catch (err) {
+                showProfileAlert('Unable to connect to the backend server.');
+            } finally {
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = 'Update Password';
+                }
+            }
         });
     }
 
     if (logoutBtn) {
         logoutBtn.addEventListener('click', () => {
+            localStorage.removeItem('auth_token');
+            localStorage.removeItem('auth_user');
             localStorage.removeItem('auth_session');
             window.location.href = 'login.html';
         });
