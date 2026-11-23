@@ -58,6 +58,9 @@ document.addEventListener('DOMContentLoaded', () => {
         showAlert('Password reset successfully! Please sign in with your new password.', 'success');
     }
 
+    // Backend API Base URL
+    const API_BASE_URL = 'http://127.0.0.1:4001/api/v1';
+
     // Handle Login Page
     const loginForm = document.getElementById('login-form');
     if (loginForm) {
@@ -94,13 +97,14 @@ document.addEventListener('DOMContentLoaded', () => {
     // Handle Registration Page
     const registerForm = document.getElementById('register-form');
     if (registerForm) {
-        registerForm.addEventListener('submit', (e) => {
+        registerForm.addEventListener('submit', async (e) => {
             e.preventDefault();
             clearAlert();
 
             const emailInput = document.getElementById('register-email');
             const passwordInput = document.getElementById('register-password');
             const confirmInput = document.getElementById('register-confirm-password');
+            const submitBtn = registerForm.querySelector('button[type="submit"]');
 
             const email = emailInput ? emailInput.value.trim() : '';
             const password = passwordInput ? passwordInput.value : '';
@@ -121,13 +125,54 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
 
-            // Store pending email for OTP verification
-            sessionStorage.setItem('pending_verification_email', email);
-            showAlert('Account created! Redirecting to email verification...', 'success');
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.textContent = 'Creating Account...';
+            }
 
-            setTimeout(() => {
-                window.location.href = `verify-otp.html?email=${encodeURIComponent(email)}`;
-            }, 600);
+            try {
+                const response = await fetch(`${API_BASE_URL}/auth/register`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        username: email,
+                        password: password,
+                    }),
+                });
+
+                const data = await response.json().catch(() => null);
+
+                if (!response.ok) {
+                    const errorMsg = data?.message || 'Registration failed. Please try again.';
+                    showAlert(errorMsg);
+                    if (submitBtn) {
+                        submitBtn.disabled = false;
+                        submitBtn.textContent = 'Create Account';
+                    }
+                    return;
+                }
+
+                // Store pending registration details for OTP verification
+                const ulid = data?.data?.ulid;
+                if (ulid) {
+                    sessionStorage.setItem('pending_verification_ulid', ulid);
+                }
+                sessionStorage.setItem('pending_verification_email', email);
+
+                showAlert('Registration successful! OTP sent to your email. Redirecting...', 'success');
+
+                setTimeout(() => {
+                    window.location.href = `verify-otp.html?email=${encodeURIComponent(email)}`;
+                }, 800);
+            } catch (err) {
+                showAlert('Unable to connect to the backend server. Please verify it is running.');
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = 'Create Account';
+                }
+            }
         });
     }
 
@@ -136,36 +181,129 @@ document.addEventListener('DOMContentLoaded', () => {
     if (otpForm) {
         const targetEmailEl = document.getElementById('otp-target-email');
         const emailFromParam = urlParams.get('email');
-        const pendingEmail = emailFromParam || sessionStorage.getItem('pending_verification_email') || 'your email';
+        const pendingEmail = emailFromParam || sessionStorage.getItem('pending_verification_email') || '';
 
-        if (targetEmailEl) {
+        if (targetEmailEl && pendingEmail) {
             targetEmailEl.textContent = pendingEmail;
         }
 
-        otpForm.addEventListener('submit', (e) => {
+        otpForm.addEventListener('submit', async (e) => {
             e.preventDefault();
             clearAlert();
 
             const otpInput = document.getElementById('otp-input');
+            const submitBtn = otpForm.querySelector('button[type="submit"]');
             const otpVal = otpInput ? otpInput.value.trim() : '';
+
+            if (!pendingEmail) {
+                showAlert('Missing registration email. Please start from the registration page.');
+                return;
+            }
 
             if (!otpVal || otpVal.length < 4) {
                 showAlert('Please enter the verification code sent to your email.');
                 return;
             }
 
-            showAlert('Verification code confirmed! Redirecting to sign in...', 'success');
+            let ulid = sessionStorage.getItem('pending_verification_ulid');
+            if (!ulid) {
+                showAlert('No active verification session. Click "Resend OTP" to request a new code.');
+                return;
+            }
 
-            setTimeout(() => {
-                window.location.href = 'login.html?verified=true';
-            }, 700);
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.textContent = 'Verifying Code...';
+            }
+
+            try {
+                const response = await fetch(`${API_BASE_URL}/auth/register/verify/otp`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        username: pendingEmail,
+                        ulid: ulid,
+                        otp: otpVal,
+                    }),
+                });
+
+                const data = await response.json().catch(() => null);
+
+                if (!response.ok) {
+                    const errorMsg = data?.message || 'Invalid or expired verification code.';
+                    showAlert(errorMsg);
+                    if (submitBtn) {
+                        submitBtn.disabled = false;
+                        submitBtn.textContent = 'Verify & Continue';
+                    }
+                    return;
+                }
+
+                // Cleanup pending registration session data
+                sessionStorage.removeItem('pending_verification_email');
+                sessionStorage.removeItem('pending_verification_ulid');
+
+                showAlert('Email verified successfully! Redirecting to sign in...', 'success');
+
+                setTimeout(() => {
+                    window.location.href = 'login.html?verified=true';
+                }, 800);
+            } catch (err) {
+                showAlert('Unable to connect to the backend server. Please verify it is running.');
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = 'Verify & Continue';
+                }
+            }
         });
 
         const resendBtn = document.getElementById('resend-otp-btn');
         if (resendBtn) {
-            resendBtn.addEventListener('click', () => {
+            resendBtn.addEventListener('click', async () => {
                 clearAlert();
-                showAlert(`A new verification code has been sent to ${pendingEmail}.`, 'success');
+
+                if (!pendingEmail) {
+                    showAlert('Missing registration email. Please return to the registration page.');
+                    return;
+                }
+
+                resendBtn.disabled = true;
+                const originalText = resendBtn.textContent;
+                resendBtn.textContent = 'Sending...';
+
+                try {
+                    const response = await fetch(`${API_BASE_URL}/auth/register/resend/otp`, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                        },
+                        body: JSON.stringify({
+                            username: pendingEmail,
+                        }),
+                    });
+
+                    const data = await response.json().catch(() => null);
+
+                    if (!response.ok) {
+                        const errorMsg = data?.message || 'Failed to resend code. Please try again.';
+                        showAlert(errorMsg);
+                    } else {
+                        const newUlid = data?.data?.ulid;
+                        if (newUlid) {
+                            sessionStorage.setItem('pending_verification_ulid', newUlid);
+                        }
+                        showAlert(`A new verification code has been sent to ${pendingEmail}.`, 'success');
+                    }
+                } catch (err) {
+                    showAlert('Unable to connect to the backend server.');
+                } finally {
+                    setTimeout(() => {
+                        resendBtn.disabled = false;
+                        resendBtn.textContent = originalText;
+                    }, 3000);
+                }
             });
         }
     }
