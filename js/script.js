@@ -8,21 +8,87 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
     }
 
-    // Verify token validity with backend on initial load
-    fetch(`${API_BASE_URL}/auth/user/me`, {
-        headers: { 'Authorization': `Bearer ${token}` },
-    }).then(async (res) => {
-        if (res.status === 401) {
-            localStorage.removeItem('auth_token');
-            localStorage.removeItem('auth_user');
+    // Centralized authenticated API fetch helper
+    const apiFetch = async (endpoint, options = {}) => {
+        const currentToken = localStorage.getItem('auth_token');
+        if (!currentToken) {
             window.location.href = 'login.html';
-        } else {
-            const json = await res.json().catch(() => null);
-            if (json?.data) {
-                localStorage.setItem('auth_user', JSON.stringify(json.data));
-            }
+            return null;
         }
-    }).catch(() => {});
+
+        const headers = {
+            'Authorization': `Bearer ${currentToken}`,
+            'Content-Type': 'application/json',
+            ...(options.headers || {})
+        };
+
+        try {
+            const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+                ...options,
+                headers
+            });
+
+            if (response.status === 401) {
+                localStorage.removeItem('auth_token');
+                localStorage.removeItem('auth_user');
+                localStorage.removeItem('cached_folders');
+                localStorage.removeItem('cached_todos');
+                localStorage.removeItem('activeFolderId');
+                window.location.href = 'login.html';
+                return null;
+            }
+
+            const data = await response.json().catch(() => null);
+            return { ok: response.ok, status: response.status, data };
+        } catch (err) {
+            console.error('API Fetch error:', err);
+            return { ok: false, status: 0, error: err };
+        }
+    };
+
+    // Lightweight minimalist toast notification
+    const showToast = (message, type = 'info') => {
+        let toast = document.getElementById('app-toast');
+        if (!toast) {
+            toast = document.createElement('div');
+            toast.id = 'app-toast';
+            toast.style.position = 'fixed';
+            toast.style.bottom = '24px';
+            toast.style.left = '50%';
+            toast.style.transform = 'translateX(-50%)';
+            toast.style.padding = '8px 16px';
+            toast.style.fontSize = '12px';
+            toast.style.fontWeight = '600';
+            toast.style.letterSpacing = '0.05em';
+            toast.style.textTransform = 'uppercase';
+            toast.style.zIndex = '99999';
+            toast.style.borderRadius = '0';
+            toast.style.border = '1px solid var(--border-color)';
+            toast.style.transition = 'opacity 0.2s';
+            toast.style.pointerEvents = 'none';
+            document.body.appendChild(toast);
+        }
+        toast.textContent = message;
+        if (type === 'error') {
+            toast.style.background = '#dc2626';
+            toast.style.color = '#ffffff';
+        } else {
+            toast.style.background = 'var(--text-color)';
+            toast.style.color = 'var(--bg-color)';
+        }
+        toast.style.opacity = '1';
+        clearTimeout(toast._timeout);
+        toast._timeout = setTimeout(() => {
+            toast.style.opacity = '0';
+        }, 3000);
+    };
+
+    // Verify token validity and cache user info
+    apiFetch('/auth/user/me').then((res) => {
+        if (res?.ok && res.data?.data) {
+            localStorage.setItem('auth_user', JSON.stringify(res.data.data));
+        }
+    });
 
     const todoList = document.getElementById('todo-list');
     const emptyState = document.getElementById('empty-state');
@@ -60,58 +126,123 @@ document.addEventListener('DOMContentLoaded', () => {
     const logoutBtn = document.getElementById('logout-btn');
     const deleteAccountBtn = document.getElementById('delete-account-btn');
 
-    const DEFAULT_FOLDER_ID = 'inbox';
-    const DEFAULT_FOLDER_NAME = 'Inbox';
-
-    // Initialize Folders State
-    let folders = JSON.parse(localStorage.getItem('folders'));
+    // Initialize State from Cache for Instant First Paint
+    let folders = [];
+    try {
+        const cached = localStorage.getItem('cached_folders');
+        if (cached) folders = JSON.parse(cached);
+    } catch (_) {}
     if (!Array.isArray(folders) || folders.length === 0) {
-        folders = [{ id: DEFAULT_FOLDER_ID, name: DEFAULT_FOLDER_NAME, isDefault: true }];
-    } else {
-        if (!folders.some(f => f.id === DEFAULT_FOLDER_ID)) {
-            folders.unshift({ id: DEFAULT_FOLDER_ID, name: DEFAULT_FOLDER_NAME, isDefault: true });
-        }
+        folders = [{ id: 0, name: 'Inbox', is_default: true }];
     }
 
-    let activeFolderId = localStorage.getItem('activeFolderId') || DEFAULT_FOLDER_ID;
-    if (!folders.some(f => f.id === activeFolderId)) {
-        activeFolderId = DEFAULT_FOLDER_ID;
+    let activeFolderId = null;
+    const savedActiveFolderId = localStorage.getItem('activeFolderId');
+    if (savedActiveFolderId !== null && savedActiveFolderId !== undefined && savedActiveFolderId !== '') {
+        const parsed = parseInt(savedActiveFolderId, 10);
+        if (!isNaN(parsed)) {
+            activeFolderId = parsed;
+        }
+    }
+    if (activeFolderId === null || !folders.some(f => f.id === activeFolderId)) {
+        const def = folders.find(f => f.is_default) || folders[0];
+        activeFolderId = def ? def.id : 0;
     }
 
-    // Initialize Todos with Backward-Compatible Migration
-    let todos = JSON.parse(localStorage.getItem('todos')) || [];
-    let hasMigrated = false;
-    todos = todos.map(todo => {
-        if (!todo.folderId) {
-            hasMigrated = true;
-            return { ...todo, folderId: DEFAULT_FOLDER_ID };
-        }
-        return todo;
-    });
+    let todos = [];
+    try {
+        const cachedTodos = localStorage.getItem('cached_todos');
+        if (cachedTodos) todos = JSON.parse(cachedTodos);
+    } catch (_) {}
+    if (!Array.isArray(todos)) todos = [];
 
     let isDarkMode = localStorage.getItem('theme') === 'dark';
     let activeFilters = new Set();
 
-    const saveFolders = () => {
-        localStorage.setItem('folders', JSON.stringify(folders));
+    const saveCache = () => {
+        try {
+            localStorage.setItem('cached_folders', JSON.stringify(folders));
+            localStorage.setItem('cached_todos', JSON.stringify(todos));
+            localStorage.setItem('activeFolderId', activeFolderId !== null ? String(activeFolderId) : '');
+        } catch (_) {}
     };
-
-    const saveActiveFolder = () => {
-        localStorage.setItem('activeFolderId', activeFolderId);
-    };
-
-    const saveTodos = () => {
-        localStorage.setItem('todos', JSON.stringify(todos));
-    };
-
-    if (hasMigrated) {
-        saveTodos();
-    }
-    saveFolders();
-    saveActiveFolder();
 
     const getActiveFolder = () => {
-        return folders.find(f => f.id === activeFolderId) || folders[0];
+        return folders.find(f => f.id === activeFolderId) || folders.find(f => f.is_default) || folders[0] || { id: 0, name: 'Inbox', is_default: true };
+    };
+
+    // Helper to fetch all folders across pages
+    const fetchAllFolders = async () => {
+        let allFolders = [];
+        let page = 1;
+        let totalPages = 1;
+        while (page <= totalPages) {
+            const res = await apiFetch(`/todo_folders/?limit=100&page=${page}`);
+            if (!res?.ok || !res.data?.data) break;
+            const pageItems = res.data.data.data || [];
+            allFolders.push(...pageItems);
+            totalPages = res.data.data.pagination?.totalPages || 1;
+            page++;
+        }
+        return allFolders;
+    };
+
+    // Helper to fetch all todos across pages
+    const fetchAllTodos = async () => {
+        let allTodos = [];
+        let page = 1;
+        let totalPages = 1;
+        while (page <= totalPages) {
+            const res = await apiFetch(`/todo_todos/?limit=100&page=${page}&orderBy=id&orderDir=asc`);
+            if (!res?.ok || !res.data?.data) break;
+            const pageItems = res.data.data.data || [];
+            allTodos.push(...pageItems);
+            totalPages = res.data.data.pagination?.totalPages || 1;
+            page++;
+        }
+        return allTodos;
+    };
+
+    // Helper to extract clean tag names from a title
+    const extractTagNames = (title) => {
+        if (!title) return [];
+        const matches = title.match(/(?:^|\s)#([a-zA-Z0-9_-]+)/g);
+        if (!matches) return [];
+        return Array.from(new Set(matches.map(m => m.trim().toLowerCase().substring(1))));
+    };
+
+    // Helper to sync tags for a todo into backend todo_tags and todo_todo_tags
+    const syncTagsForTodo = async (todoId, title) => {
+        const tagNames = extractTagNames(title);
+        if (tagNames.length === 0 || !todoId) return;
+
+        // Fetch existing user tags from backend
+        const tagsRes = await apiFetch('/todo_tags/?limit=100');
+        let existingTags = tagsRes?.data?.data?.data || [];
+
+        for (const tagName of tagNames) {
+            let tag = existingTags.find(t => t.name.toLowerCase() === tagName);
+            if (!tag) {
+                // Create tag in backend
+                const createRes = await apiFetch('/todo_tags/', {
+                    method: 'POST',
+                    body: JSON.stringify({ name: tagName })
+                });
+                if (createRes?.ok || createRes?.status === 409) {
+                    const refetch = await apiFetch(`/todo_tags/?name_eq=${encodeURIComponent(tagName)}`);
+                    tag = refetch?.data?.data?.data?.[0];
+                    if (tag) existingTags.push(tag);
+                }
+            }
+
+            if (tag && tag.id) {
+                // Link in todo_todo_tags
+                await apiFetch('/todo_todo_tags/', {
+                    method: 'POST',
+                    body: JSON.stringify({ todo_id: todoId, tag_id: tag.id })
+                });
+            }
+        }
     };
 
     // Initialize Theme
@@ -170,7 +301,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Helper to escape HTML and prevent XSS
     const escapeHTML = (str) => {
-        return str
+        if (!str) return '';
+        return String(str)
             .replace(/&/g, '&amp;')
             .replace(/</g, '&lt;')
             .replace(/>/g, '&gt;')
@@ -191,7 +323,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const getUniqueTags = () => {
         const tags = new Set();
         todos.forEach(todo => {
-            if (todo.folderId !== activeFolderId) return;
+            if (todo.folder_id !== activeFolderId) return;
             const matches = todo.title.match(/(?:^|\s)#([a-zA-Z0-9_-]+)/g);
             if (matches) {
                 matches.forEach(match => {
@@ -271,7 +403,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         folderCardsGrid.innerHTML = folders.map(folder => {
             const isActive = folder.id === activeFolderId;
-            const folderTodos = todos.filter(t => t.folderId === folder.id);
+            const folderTodos = todos.filter(t => t.folder_id === folder.id);
             const pendingCount = folderTodos.filter(t => !t.completed).length;
             const completedCount = folderTodos.filter(t => t.completed).length;
             const totalCount = folderTodos.length;
@@ -287,7 +419,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             <span class="folder-card-name" title="${escapeHTML(folder.name)}">${escapeHTML(folder.name)}</span>
                             ${isActive ? '<span class="folder-card-badge">Active</span>' : ''}
                         </div>
-                        ${!folder.isDefault ? `
+                        ${!folder.is_default ? `
                             <button class="folder-card-delete" data-delete-id="${folder.id}" title="Delete folder" aria-label="Delete ${escapeHTML(folder.name)} folder">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square">
                                     <line x1="18" y1="6" x2="6" y2="18"></line>
@@ -329,7 +461,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // Create New Folder
-    createFolderForm.addEventListener('submit', (e) => {
+    createFolderForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         const name = createFolderInput.value.trim();
         if (!name) return;
@@ -337,63 +469,104 @@ document.addEventListener('DOMContentLoaded', () => {
         const existing = folders.find(f => f.name.toLowerCase() === name.toLowerCase());
         if (existing) {
             activeFolderId = existing.id;
-        } else {
-            const newId = `folder-${Date.now()}`;
-            folders.push({
-                id: newId,
-                name: name,
-                isDefault: false
-            });
-            activeFolderId = newId;
-            saveFolders();
+            saveCache();
+            activeFilters.clear();
+            updateFolderHeader();
+            updateFilters();
+            renderTodos();
+            closeFoldersModal();
+            return;
         }
 
-        saveActiveFolder();
-        activeFilters.clear();
-        updateFolderHeader();
-        updateFilters();
-        renderTodos();
-        closeFoldersModal();
+        const submitBtn = createFolderForm.querySelector('button[type="submit"]');
+        if (submitBtn) submitBtn.disabled = true;
+
+        const res = await apiFetch('/todo_folders/', {
+            method: 'POST',
+            body: JSON.stringify({ name, is_default: false })
+        });
+
+        if (submitBtn) submitBtn.disabled = false;
+
+        if (res?.ok) {
+            const fetched = await fetchAllFolders();
+            folders = fetched.map(f => ({
+                id: f.id,
+                name: f.name,
+                is_default: Boolean(f.is_default)
+            }));
+            const created = folders.find(f => f.name.toLowerCase() === name.toLowerCase());
+            if (created) {
+                activeFolderId = created.id;
+            }
+            saveCache();
+            activeFilters.clear();
+            updateFolderHeader();
+            renderFolderCards();
+            updateFilters();
+            renderTodos();
+            closeFoldersModal();
+        } else {
+            const msg = res?.data?.message || 'Failed to create folder.';
+            showToast(msg, 'error');
+        }
     });
 
     // Card Click & Delete Event Delegation
-    folderCardsGrid.addEventListener('click', (e) => {
+    folderCardsGrid.addEventListener('click', async (e) => {
         const deleteBtn = e.target.closest('.folder-card-delete');
         if (deleteBtn) {
             e.stopPropagation();
-            const folderIdToDelete = deleteBtn.dataset.deleteId;
-            if (folderIdToDelete && folderIdToDelete !== DEFAULT_FOLDER_ID) {
-                // Safely migrate tasks from deleted folder to default inbox
-                todos = todos.map(todo => {
-                    if (todo.folderId === folderIdToDelete) {
-                        return { ...todo, folderId: DEFAULT_FOLDER_ID };
+            const folderIdToDelete = parseInt(deleteBtn.dataset.deleteId, 10);
+            const targetFolder = folders.find(f => f.id === folderIdToDelete);
+            if (!targetFolder || targetFolder.is_default) return;
+
+            const defaultFolder = folders.find(f => f.is_default) || folders[0];
+            deleteBtn.disabled = true;
+
+            // Reassign tasks in this folder to default inbox
+            await apiFetch(`/todo_todos/user_id/0?folder_id_eq=${folderIdToDelete}`, {
+                method: 'PATCH',
+                body: JSON.stringify({ folder_id: defaultFolder.id })
+            });
+
+            // Delete folder record
+            const delRes = await apiFetch(`/todo_folders/id/${folderIdToDelete}`, {
+                method: 'DELETE'
+            });
+
+            if (delRes?.ok) {
+                // Safely migrate tasks in local state
+                todos.forEach(todo => {
+                    if (todo.folder_id === folderIdToDelete) {
+                        todo.folder_id = defaultFolder.id;
                     }
-                    return todo;
                 });
 
                 folders = folders.filter(f => f.id !== folderIdToDelete);
                 if (activeFolderId === folderIdToDelete) {
-                    activeFolderId = DEFAULT_FOLDER_ID;
+                    activeFolderId = defaultFolder.id;
                 }
 
-                saveFolders();
-                saveTodos();
-                saveActiveFolder();
+                saveCache();
                 activeFilters.clear();
                 updateFolderHeader();
                 renderFolderCards();
                 updateFilters();
                 renderTodos();
+            } else {
+                deleteBtn.disabled = false;
+                showToast(delRes?.data?.message || 'Failed to delete folder.', 'error');
             }
             return;
         }
 
         const card = e.target.closest('.folder-card');
         if (card && card.dataset.folderId) {
-            const selectedFolderId = card.dataset.folderId;
-            if (selectedFolderId !== activeFolderId) {
+            const selectedFolderId = parseInt(card.dataset.folderId, 10);
+            if (!isNaN(selectedFolderId) && selectedFolderId !== activeFolderId) {
                 activeFolderId = selectedFolderId;
-                saveActiveFolder();
+                saveCache();
                 activeFilters.clear();
                 updateFolderHeader();
                 updateFilters();
@@ -446,33 +619,18 @@ document.addEventListener('DOMContentLoaded', () => {
         profileModalOverlay.classList.add('active');
 
         // Fetch fresh profile from backend
-        try {
-            const response = await fetch(`${API_BASE_URL}/auth/user/me`, {
-                headers: { 'Authorization': `Bearer ${authToken}` },
-            });
-
-            if (response.status === 401) {
-                localStorage.removeItem('auth_token');
-                localStorage.removeItem('auth_user');
-                window.location.href = 'login.html';
-                return;
+        const res = await apiFetch('/auth/user/me');
+        if (res?.ok && res.data?.data) {
+            const u = res.data.data;
+            localStorage.setItem('auth_user', JSON.stringify(u));
+            if (profileEmail) profileEmail.textContent = u.username;
+            if (profileUserId) profileUserId.textContent = `#${u.id}`;
+            if (profileStatus) {
+                profileStatus.textContent = u.verified ? 'Verified' : 'Unverified';
+                profileStatus.className = `profile-badge ${u.verified ? 'verified' : 'unverified'}`;
             }
-
-            const json = await response.json().catch(() => null);
-            if (json?.data) {
-                const u = json.data;
-                localStorage.setItem('auth_user', JSON.stringify(u));
-                if (profileEmail) profileEmail.textContent = u.username;
-                if (profileUserId) profileUserId.textContent = `#${u.id}`;
-                if (profileStatus) {
-                    profileStatus.textContent = u.verified ? 'Verified' : 'Unverified';
-                    profileStatus.className = `profile-badge ${u.verified ? 'verified' : 'unverified'}`;
-                }
-                const profileProvider = document.getElementById('profile-provider');
-                if (profileProvider) profileProvider.textContent = u.provider === 'up-auth' ? 'Email & Password' : u.provider;
-            }
-        } catch (err) {
-            // Keep cached display if offline
+            const profileProvider = document.getElementById('profile-provider');
+            if (profileProvider) profileProvider.textContent = u.provider === 'up-auth' ? 'Email & Password' : u.provider;
         }
     };
 
@@ -517,46 +675,30 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
 
-            const authToken = localStorage.getItem('auth_token');
-            if (!authToken) {
-                window.location.href = 'login.html';
-                return;
-            }
-
             if (submitBtn) {
                 submitBtn.disabled = true;
                 submitBtn.textContent = 'Updating...';
             }
 
-            try {
-                const response = await fetch(`${API_BASE_URL}/auth/change-password`, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'Authorization': `Bearer ${authToken}`,
-                    },
-                    body: JSON.stringify({
-                        existingPassword: currentPass,
-                        newPassword: newPass,
-                    }),
-                });
+            const res = await apiFetch('/auth/change-password', {
+                method: 'POST',
+                body: JSON.stringify({
+                    existingPassword: currentPass,
+                    newPassword: newPass,
+                }),
+            });
 
-                const data = await response.json().catch(() => null);
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.textContent = 'Update Password';
+            }
 
-                if (!response.ok) {
-                    const message = data?.message || 'Failed to update password.';
-                    showProfileAlert(message);
-                } else {
-                    showProfileAlert('Password updated successfully!', 'success');
-                    profilePasswordForm.reset();
-                }
-            } catch (err) {
-                showProfileAlert('Unable to connect to the backend server.');
-            } finally {
-                if (submitBtn) {
-                    submitBtn.disabled = false;
-                    submitBtn.textContent = 'Update Password';
-                }
+            if (!res?.ok) {
+                const message = res?.data?.message || 'Failed to update password.';
+                showProfileAlert(message);
+            } else {
+                showProfileAlert('Password updated successfully!', 'success');
+                profilePasswordForm.reset();
             }
         });
     }
@@ -566,41 +708,27 @@ document.addEventListener('DOMContentLoaded', () => {
             const confirmed = window.confirm('Are you sure you want to permanently delete your account? All your tasks and folders will be deleted permanently.');
             if (!confirmed) return;
 
-            const authToken = localStorage.getItem('auth_token');
-            if (!authToken) {
-                window.location.href = 'login.html';
-                return;
-            }
-
             deleteAccountBtn.disabled = true;
             deleteAccountBtn.textContent = 'Deleting...';
 
-            try {
-                const response = await fetch(`${API_BASE_URL}/auth/user/me`, {
-                    method: 'DELETE',
-                    headers: {
-                        'Authorization': `Bearer ${authToken}`,
-                    },
-                });
+            const res = await apiFetch('/auth/user/me', {
+                method: 'DELETE',
+            });
 
-                const data = await response.json().catch(() => null);
-
-                if (!response.ok) {
-                    const message = data?.message || 'Failed to delete account.';
-                    showProfileAlert(message);
-                    deleteAccountBtn.disabled = false;
-                    deleteAccountBtn.textContent = 'Delete Account';
-                } else {
-                    localStorage.removeItem('auth_token');
-                    localStorage.removeItem('auth_user');
-                    localStorage.removeItem('todos');
-                    localStorage.removeItem('folders');
-                    window.location.href = 'login.html?deleted=true';
-                }
-            } catch (err) {
-                showProfileAlert('Unable to connect to the backend server.');
+            if (!res?.ok) {
+                const message = res?.data?.message || 'Failed to delete account.';
+                showProfileAlert(message);
                 deleteAccountBtn.disabled = false;
                 deleteAccountBtn.textContent = 'Delete Account';
+            } else {
+                localStorage.removeItem('auth_token');
+                localStorage.removeItem('auth_user');
+                localStorage.removeItem('cached_todos');
+                localStorage.removeItem('cached_folders');
+                localStorage.removeItem('activeFolderId');
+                localStorage.removeItem('todos');
+                localStorage.removeItem('folders');
+                window.location.href = 'login.html?deleted=true';
             }
         });
     }
@@ -609,6 +737,9 @@ document.addEventListener('DOMContentLoaded', () => {
         logoutBtn.addEventListener('click', () => {
             localStorage.removeItem('auth_token');
             localStorage.removeItem('auth_user');
+            localStorage.removeItem('cached_todos');
+            localStorage.removeItem('cached_folders');
+            localStorage.removeItem('activeFolderId');
             window.location.href = 'login.html';
         });
     }
@@ -616,7 +747,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Render Todos
     const renderTodos = () => {
         todoList.innerHTML = '';
-        const currentFolderTodos = todos.filter(t => t.folderId === activeFolderId);
+        const currentFolderTodos = todos.filter(t => t.folder_id === activeFolderId);
         
         if (currentFolderTodos.length >= 2) {
             clearAllBtn.classList.add('visible');
@@ -629,7 +760,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (filteredTodos.length === 0) {
             const activeFolder = getActiveFolder();
             if (currentFolderTodos.length === 0) {
-                emptyState.textContent = activeFolder.isDefault 
+                emptyState.textContent = activeFolder.is_default 
                     ? 'No tasks for today.' 
                     : `No tasks in ${activeFolder.name}.`;
             } else {
@@ -638,23 +769,16 @@ document.addEventListener('DOMContentLoaded', () => {
             emptyState.classList.add('active');
         } else {
             emptyState.classList.remove('active');
-            todos.forEach((todo, index) => {
-                if (todo.folderId !== activeFolderId) {
-                    return;
-                }
-                if (activeFilters.size > 0 && !matchesFilters(todo)) {
-                    return;
-                }
-                
+            filteredTodos.forEach((todo) => {
                 const todoItem = document.createElement('div');
                 todoItem.className = `todo-item ${todo.completed ? 'completed' : ''}`;
                 todoItem.innerHTML = `
                     <label class="checkbox-container">
-                        <input type="checkbox" ${todo.completed ? 'checked' : ''} data-index="${index}">
+                        <input type="checkbox" ${todo.completed ? 'checked' : ''} data-id="${todo.id}">
                         <span class="checkmark"></span>
                     </label>
                     <span class="todo-title">${parseTitleWithHashtags(todo.title)}</span>
-                    <button class="icon-btn delete-btn" data-index="${index}" aria-label="Delete todo">
+                    <button class="icon-btn delete-btn" data-id="${todo.id}" aria-label="Delete todo">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter">
                             <line x1="18" y1="6" x2="6" y2="18"></line>
                             <line x1="6" y1="6" x2="18" y2="18"></line>
@@ -664,7 +788,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 todoList.appendChild(todoItem);
             });
         }
-        saveTodos();
     };
 
     // Todo Modal Controls
@@ -693,18 +816,45 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    const addTodo = () => {
+    const addTodo = async () => {
         const title = todoInput.value.trim();
-        if (title) {
-            todos.push({
+        if (!title) return;
+
+        confirmBtn.disabled = true;
+        const activeFolder = getActiveFolder();
+
+        const res = await apiFetch('/todo_todos/', {
+            method: 'POST',
+            body: JSON.stringify({
                 title,
-                completed: false,
-                folderId: activeFolderId
-            });
-            saveTodos();
+                folder_id: activeFolder.id,
+                completed: false
+            })
+        });
+
+        confirmBtn.disabled = false;
+
+        if (res?.ok) {
+            const fetched = await fetchAllTodos();
+            todos = fetched.map(t => ({
+                id: t.id,
+                folder_id: t.folder_id,
+                title: t.title,
+                completed: Boolean(t.completed)
+            }));
+
+            // Sync tags to backend todo_tags and todo_todo_tags
+            const createdTodo = todos.find(t => t.folder_id === activeFolder.id && t.title === title);
+            if (createdTodo) {
+                syncTagsForTodo(createdTodo.id, title).catch(console.error);
+            }
+
+            saveCache();
             updateFilters();
             renderTodos();
             closeModal();
+        } else {
+            showToast(res?.data?.message || 'Failed to add task.', 'error');
         }
     };
 
@@ -714,23 +864,43 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // Event Delegation for list actions
-    todoList.addEventListener('click', (e) => {
+    todoList.addEventListener('click', async (e) => {
         const target = e.target;
         
         // Toggle Checkbox
         if (target.type === 'checkbox') {
             const todoItem = target.closest('.todo-item');
-            const originalIndex = parseInt(target.dataset.index, 10);
+            const todoId = parseInt(target.dataset.id, 10);
+            const todo = todos.find(t => t.id === todoId);
             
-            if (!isNaN(originalIndex) && originalIndex >= 0 && originalIndex < todos.length) {
-                todos[originalIndex].completed = target.checked;
+            if (todo) {
+                const previousState = todo.completed;
+                const newState = target.checked;
+                todo.completed = newState;
                 
-                if (target.checked) {
+                if (newState) {
                     todoItem.classList.add('completed');
                 } else {
                     todoItem.classList.remove('completed');
                 }
-                saveTodos();
+                saveCache();
+
+                const res = await apiFetch(`/todo_todos/user_id/0?id_eq=${todoId}`, {
+                    method: 'PATCH',
+                    body: JSON.stringify({ completed: newState })
+                });
+
+                if (!res?.ok) {
+                    todo.completed = previousState;
+                    target.checked = previousState;
+                    if (previousState) {
+                        todoItem.classList.add('completed');
+                    } else {
+                        todoItem.classList.remove('completed');
+                    }
+                    saveCache();
+                    showToast('Failed to update task status.', 'error');
+                }
             }
         }
         
@@ -738,36 +908,59 @@ document.addEventListener('DOMContentLoaded', () => {
         const deleteBtn = target.closest('.delete-btn');
         if (deleteBtn) {
             const todoItem = deleteBtn.closest('.todo-item');
-            const originalIndex = parseInt(deleteBtn.dataset.index, 10);
+            const todoId = parseInt(deleteBtn.dataset.id, 10);
             
-            if (!isNaN(originalIndex) && originalIndex >= 0 && originalIndex < todos.length) {
+            if (!isNaN(todoId)) {
                 todoItem.style.pointerEvents = 'none';
                 todoItem.classList.add('deleting');
                 
-                setTimeout(() => {
-                    todos.splice(originalIndex, 1);
-                    saveTodos();
-                    updateFilters();
-                    renderTodos();
-                }, 280);
+                const res = await apiFetch(`/todo_todos/id/${todoId}`, {
+                    method: 'DELETE'
+                });
+
+                if (res?.ok) {
+                    setTimeout(() => {
+                        todos = todos.filter(t => t.id !== todoId);
+                        saveCache();
+                        updateFilters();
+                        renderTodos();
+                    }, 280);
+                } else {
+                    todoItem.style.pointerEvents = 'auto';
+                    todoItem.classList.remove('deleting');
+                    showToast(res?.data?.message || 'Failed to delete task.', 'error');
+                }
             }
         }
     });
 
     // Clear All Button Logic
-    clearAllBtn.addEventListener('click', () => {
+    clearAllBtn.addEventListener('click', async () => {
+        const activeFolder = getActiveFolder();
         const items = document.querySelectorAll('.todo-item');
         items.forEach(item => {
             item.style.pointerEvents = 'none';
             item.classList.add('deleting');
         });
-        
-        setTimeout(() => {
-            todos = todos.filter(t => t.folderId !== activeFolderId);
-            saveTodos();
-            updateFilters();
-            renderTodos();
-        }, 280);
+
+        const res = await apiFetch(`/todo_todos/folder_id/${activeFolder.id}`, {
+            method: 'DELETE'
+        });
+
+        if (res?.ok) {
+            setTimeout(() => {
+                todos = todos.filter(t => t.folder_id !== activeFolder.id);
+                saveCache();
+                updateFilters();
+                renderTodos();
+            }, 280);
+        } else {
+            items.forEach(item => {
+                item.style.pointerEvents = 'auto';
+                item.classList.remove('deleting');
+            });
+            showToast(res?.data?.message || 'Failed to clear tasks.', 'error');
+        }
     });
 
     // Folder cycling helper for keyboard shortcuts
@@ -777,7 +970,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (currentIndex === -1) return;
         const nextIndex = (currentIndex + direction + folders.length) % folders.length;
         activeFolderId = folders[nextIndex].id;
-        saveActiveFolder();
+        saveCache();
         activeFilters.clear();
         updateFolderHeader();
         updateFilters();
@@ -854,8 +1047,59 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    // Initial render
+    // Background Synchronization with Backend
+    const syncWithBackend = async () => {
+        // 1. Fetch folders
+        let fetchedFolders = await fetchAllFolders();
+        if (!Array.isArray(fetchedFolders) || fetchedFolders.length === 0 || !fetchedFolders.some(f => f.is_default)) {
+            // Ensure default Inbox folder exists
+            const createInboxRes = await apiFetch('/todo_folders/', {
+                method: 'POST',
+                body: JSON.stringify({ name: 'Inbox', is_default: true })
+            });
+            if (createInboxRes?.ok) {
+                fetchedFolders = await fetchAllFolders();
+            }
+        }
+
+        folders = fetchedFolders.map(f => ({
+            id: f.id,
+            name: f.name,
+            is_default: Boolean(f.is_default)
+        }));
+
+        // Reconcile activeFolderId
+        if (!folders.some(f => f.id === activeFolderId)) {
+            const def = folders.find(f => f.is_default) || folders[0];
+            activeFolderId = def ? def.id : 0;
+        }
+
+        // 2. Fetch all todos for the current user
+        const fetchedTodos = await fetchAllTodos();
+        todos = fetchedTodos.map(t => ({
+            id: t.id,
+            folder_id: t.folder_id,
+            title: t.title,
+            completed: Boolean(t.completed)
+        }));
+
+        // Reconcile and backfill any tags from existing tasks into backend
+        for (const t of todos) {
+            if (extractTagNames(t.title).length > 0) {
+                syncTagsForTodo(t.id, t.title).catch(() => {});
+            }
+        }
+
+        saveCache();
+        updateFolderHeader();
+        renderFolderCards();
+        updateFilters();
+        renderTodos();
+    };
+
+    // Initial render from local cache, then sync live data from backend
     updateFolderHeader();
     updateFilters();
     renderTodos();
+    syncWithBackend();
 });
