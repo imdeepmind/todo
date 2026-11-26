@@ -4,7 +4,7 @@
 window.TodoApp = window.TodoApp || {};
 
 TodoApp.config = {
-    API_BASE_URL: 'http://127.0.0.1:4001/api/v1',
+    API_BASE_URL: 'https://api.imdeepmind.com/api/v1',
     DEFAULT_FOLDER_NAME: 'Inbox',
     STORAGE_KEYS: {
         AUTH_TOKEN: 'auth_token',
@@ -15,4 +15,3 @@ TodoApp.config = {
         ACTIVE_FOLDER_ID: 'activeFolderId',
     }
 };
-
