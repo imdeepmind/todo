@@ -1,29 +1,18 @@
 /**
  * Minimal TODO - Main Application Orchestrator
  */
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
     const { api, theme, tags, folders, todos, profile, shortcuts } = TodoApp;
 
-    // Route Protection: verify authenticated session
-    const token = api.getToken();
-    if (!token) {
-        window.location.href = 'login.html';
-        return;
-    }
-
-    // Verify token validity with backend in background
-    api.apiFetch('/auth/user/me').then((res) => {
-        if (res?.ok && res.data?.data) {
-            api.setUser(res.data.data);
-        }
-    });
+    // Route Protection: verify authenticated session cookie with backend
+    const user = await api.fetchCurrentUser();
+    if (!user) return;
 
     // Initialize Theme
     theme.initTheme();
 
-    // Load State from Cache for Instant First Paint
-    folders.loadCached();
-    todos.loadCached();
+    // Restore selected folder preference
+    folders.loadActiveFolderId();
 
     const refreshUI = () => {
         const activeFolderId = folders.getActiveFolderId();
@@ -104,7 +93,5 @@ document.addEventListener('DOMContentLoaded', () => {
         refreshUI();
     };
 
-    // Initial render from local cache, then live sync
-    refreshUI();
     syncWithBackend();
 });

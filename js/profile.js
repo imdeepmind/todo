@@ -21,17 +21,20 @@ TodoApp.profile = (() => {
     };
 
     const populateProfileUI = (user) => {
+        const profileName = document.getElementById('profile-name');
         const profileEmail = document.getElementById('profile-email');
         const profileUserId = document.getElementById('profile-user-id');
         const profileStatus = document.getElementById('profile-status');
         const profileProvider = document.getElementById('profile-provider');
 
         if (!user) return;
-        const email = user.username || user.email || 'user@example.com';
-        const userId = user.id ? `#${user.id}` : '-';
-        const isVerified = user.verified ?? true;
-        const provider = user.provider || 'up-auth';
+        const name = user.name || '-';
+        const email = user.email || user.username || 'user@example.com';
+        const userId = user.id ? String(user.id) : '-';
+        const isVerified = user.emailVerified ?? user.verified ?? true;
+        const provider = user.provider || 'Email & Password';
 
+        if (profileName) profileName.textContent = name;
         if (profileEmail) profileEmail.textContent = email;
         if (profileUserId) profileUserId.textContent = userId;
         if (profileStatus) {
@@ -45,15 +48,6 @@ TodoApp.profile = (() => {
 
     const openProfileModal = async () => {
         clearProfileAlert();
-        const authToken = api.getToken();
-        if (!authToken) {
-            window.location.href = 'login.html';
-            return;
-        }
-
-        // Populate from cached user info first
-        const cachedUser = api.getUser();
-        if (cachedUser) populateProfileUI(cachedUser);
 
         const form = document.getElementById('profile-password-form');
         if (form) form.reset();
@@ -61,11 +55,9 @@ TodoApp.profile = (() => {
         const modal = document.getElementById('profile-modal-overlay');
         if (modal) modal.classList.add('active');
 
-        // Fetch fresh profile from backend
-        const res = await api.apiFetch('/auth/user/me');
-        if (res?.ok && res.data?.data) {
-            api.setUser(res.data.data);
-            populateProfileUI(res.data.data);
+        const user = await api.fetchCurrentUser();
+        if (user) {
+            populateProfileUI(user);
         }
     };
 
@@ -106,8 +98,8 @@ TodoApp.profile = (() => {
                     return;
                 }
 
-                if (newPass.length < 6) {
-                    showProfileAlert('New password must be at least 6 characters.');
+                if (newPass.length < 8) {
+                    showProfileAlert('New password must be at least 8 characters.');
                     return;
                 }
 
@@ -121,10 +113,10 @@ TodoApp.profile = (() => {
                     submitBtn.textContent = 'Updating...';
                 }
 
-                const res = await api.apiFetch('/auth/change-password', {
+                const res = await api.apiFetch('/auth/password/change', {
                     method: 'POST',
                     body: JSON.stringify({
-                        existingPassword: currentPass,
+                        currentPassword: currentPass,
                         newPassword: newPass,
                     }),
                 });
@@ -151,7 +143,7 @@ TodoApp.profile = (() => {
                 deleteAccountBtn.disabled = true;
                 deleteAccountBtn.textContent = 'Deleting...';
 
-                const res = await api.apiFetch('/auth/user/me', {
+                const res = await api.apiFetch('/auth/me', {
                     method: 'DELETE',
                 });
 
@@ -167,7 +159,12 @@ TodoApp.profile = (() => {
         }
 
         if (logoutBtn) {
-            logoutBtn.addEventListener('click', () => {
+            logoutBtn.addEventListener('click', async () => {
+                logoutBtn.disabled = true;
+                await api.apiFetch('/auth/logout', {
+                    method: 'POST',
+                    public: true,
+                });
                 api.clearSession();
                 window.location.href = 'login.html';
             });

@@ -133,6 +133,10 @@
 
             <div class="profile-info-section">
                 <div class="profile-detail-row">
+                    <span class="profile-label">Name</span>
+                    <span class="profile-value" id="profile-name">-</span>
+                </div>
+                <div class="profile-detail-row">
                     <span class="profile-label">Email</span>
                     <span class="profile-value" id="profile-email">user@example.com</span>
                 </div>
@@ -156,10 +160,10 @@
                     <input type="password" id="profile-current-password" class="auth-input" placeholder="Current password" autocomplete="current-password" required>
                 </div>
                 <div class="auth-field">
-                    <input type="password" id="profile-new-password" class="auth-input" placeholder="New password (min 6 chars)" autocomplete="new-password" required minlength="6">
+                    <input type="password" id="profile-new-password" class="auth-input" placeholder="New password (min 8 chars)" autocomplete="new-password" required minlength="8">
                 </div>
                 <div class="auth-field">
-                    <input type="password" id="profile-confirm-password" class="auth-input" placeholder="Confirm new password" autocomplete="new-password" required minlength="6">
+                    <input type="password" id="profile-confirm-password" class="auth-input" placeholder="Confirm new password" autocomplete="new-password" required minlength="8">
                 </div>
                 <div class="profile-actions">
                     <button type="submit" id="profile-password-submit-btn" class="primary-btn">Update Password</button>

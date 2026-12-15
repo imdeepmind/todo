@@ -52,18 +52,23 @@
 
             <form id="register-form" class="auth-form">
                 <div class="auth-field">
+                    <label for="register-name" class="auth-label">Name</label>
+                    <input type="text" id="register-name" class="auth-input" placeholder="Jane Doe" autocomplete="name" required>
+                </div>
+
+                <div class="auth-field">
                     <label for="register-email" class="auth-label">Email</label>
                     <input type="email" id="register-email" class="auth-input" placeholder="name@example.com" autocomplete="email" required>
                 </div>
 
                 <div class="auth-field">
                     <label for="register-password" class="auth-label">Password</label>
-                    <input type="password" id="register-password" class="auth-input" placeholder="••••••••" autocomplete="new-password" required minlength="6">
+                    <input type="password" id="register-password" class="auth-input" placeholder="••••••••" autocomplete="new-password" required minlength="8">
                 </div>
 
                 <div class="auth-field">
                     <label for="register-confirm-password" class="auth-label">Confirm Password</label>
-                    <input type="password" id="register-confirm-password" class="auth-input" placeholder="••••••••" autocomplete="new-password" required minlength="6">
+                    <input type="password" id="register-confirm-password" class="auth-input" placeholder="••••••••" autocomplete="new-password" required minlength="8">
                 </div>
 
                 <button type="submit" class="auth-submit-btn">Create Account</button>

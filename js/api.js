@@ -4,34 +4,10 @@
 window.TodoApp = window.TodoApp || {};
 
 TodoApp.api = (() => {
-    const { API_BASE_URL, STORAGE_KEYS } = TodoApp.config;
-
-    const getToken = () => localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN);
-    const setToken = (token) => localStorage.setItem(STORAGE_KEYS.AUTH_TOKEN, token);
-
-    const getUser = () => {
-        try {
-            const raw = localStorage.getItem(STORAGE_KEYS.AUTH_USER);
-            return raw ? JSON.parse(raw) : null;
-        } catch (_) {
-            return null;
-        }
-    };
-
-    const setUser = (user) => {
-        try {
-            localStorage.setItem(STORAGE_KEYS.AUTH_USER, JSON.stringify(user));
-        } catch (_) {}
-    };
+    const { API_BASE_URL, AUTH_BASE_URL, STORAGE_KEYS } = TodoApp.config;
 
     const clearSession = () => {
-        localStorage.removeItem(STORAGE_KEYS.AUTH_TOKEN);
-        localStorage.removeItem(STORAGE_KEYS.AUTH_USER);
-        localStorage.removeItem(STORAGE_KEYS.CACHED_FOLDERS);
-        localStorage.removeItem(STORAGE_KEYS.CACHED_TODOS);
         localStorage.removeItem(STORAGE_KEYS.ACTIVE_FOLDER_ID);
-        localStorage.removeItem('todos');
-        localStorage.removeItem('folders');
     };
 
     const showToast = (message, type = 'info') => {
@@ -71,21 +47,16 @@ TodoApp.api = (() => {
     };
 
     const apiFetch = async (endpoint, options = {}) => {
-        const token = getToken();
-        if (!token && !options.public) {
-            window.location.href = 'login.html';
-            return null;
-        }
-
+        const baseUrl = endpoint.startsWith('/auth') ? AUTH_BASE_URL : API_BASE_URL;
         const headers = {
-            'Content-Type': 'application/json',
-            ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+            ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
             ...(options.headers || {})
         };
 
         try {
-            const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+            const response = await fetch(`${baseUrl}${endpoint}`, {
                 ...options,
+                credentials: 'include',
                 headers
             });
 
@@ -101,6 +72,11 @@ TodoApp.api = (() => {
             console.error('API Fetch error:', err);
             return { ok: false, status: 0, error: err };
         }
+    };
+
+    const fetchCurrentUser = async (options = {}) => {
+        const res = await apiFetch('/auth/me', options);
+        return res?.ok ? res.data?.data?.user ?? null : null;
     };
 
     // Folders API
@@ -220,13 +196,10 @@ TodoApp.api = (() => {
     };
 
     return {
-        getToken,
-        setToken,
-        getUser,
-        setUser,
         clearSession,
         showToast,
         apiFetch,
+        fetchCurrentUser,
         fetchAllFolders,
         createFolder,
         deleteFolder,

@@ -61,12 +61,12 @@ document.addEventListener('DOMContentLoaded', () => {
             const res = await api.apiFetch('/auth/login', {
                 method: 'POST',
                 public: true,
-                body: JSON.stringify({ username: email, password })
+                body: JSON.stringify({ email, password })
             });
 
             if (!res?.ok) {
-                const message = res?.data?.message || 'Invalid username or password.';
-                if (message.toLowerCase().includes('not verified')) {
+                const message = res?.data?.message || 'Invalid email or password.';
+                if (res?.status === 403 || message.toLowerCase().includes('not verified')) {
                     sessionStorage.setItem('pending_verification_email', email);
                     const alertEl = document.getElementById('auth-alert');
                     if (alertEl) {
@@ -85,22 +85,15 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
 
-            const accessToken = res.data?.data?.accessToken;
-            if (!accessToken) {
-                showAlert('Authentication failed: no access token received.');
+            // Confirm the session cookie was stored and cache the user profile.
+            const user = await api.fetchCurrentUser({ public: true });
+            if (!user) {
+                showAlert('Sign in succeeded, but the session cookie could not be verified.');
                 if (submitBtn) {
                     submitBtn.disabled = false;
                     submitBtn.textContent = 'Sign In';
                 }
                 return;
-            }
-
-            api.setToken(accessToken);
-
-            // Fetch user profile from backend
-            const meRes = await api.apiFetch('/auth/user/me');
-            if (meRes?.ok && meRes.data?.data) {
-                api.setUser(meRes.data.data);
             }
 
             showAlert('Sign in successful! Redirecting...', 'success');
@@ -117,22 +110,24 @@ document.addEventListener('DOMContentLoaded', () => {
             e.preventDefault();
             clearAlert();
 
+            const nameInput = document.getElementById('register-name');
             const emailInput = document.getElementById('register-email');
             const passwordInput = document.getElementById('register-password');
             const confirmInput = document.getElementById('register-confirm-password');
             const submitBtn = registerForm.querySelector('button[type="submit"]');
 
+            const name = nameInput ? nameInput.value.trim() : '';
             const email = emailInput ? emailInput.value.trim() : '';
             const password = passwordInput ? passwordInput.value : '';
             const confirm = confirmInput ? confirmInput.value : '';
 
-            if (!email || !password) {
+            if (!name || !email || !password) {
                 showAlert('Please fill in all fields.');
                 return;
             }
 
-            if (password.length < 6) {
-                showAlert('Password must be at least 6 characters.');
+            if (password.length < 8) {
+                showAlert('Password must be at least 8 characters.');
                 return;
             }
 
@@ -149,7 +144,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const res = await api.apiFetch('/auth/register', {
                 method: 'POST',
                 public: true,
-                body: JSON.stringify({ username: email, password })
+                body: JSON.stringify({ name, email, password })
             });
 
             if (!res?.ok) {
@@ -161,10 +156,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
 
-            const ulid = res.data?.data?.ulid;
-            if (ulid) {
-                sessionStorage.setItem('pending_verification_ulid', ulid);
-            }
             sessionStorage.setItem('pending_verification_email', email);
 
             showAlert('Registration successful! OTP sent to your email. Redirecting...', 'success');
@@ -203,21 +194,15 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
 
-            const ulid = sessionStorage.getItem('pending_verification_ulid');
-            if (!ulid) {
-                showAlert('No active verification session. Click "Resend OTP" to request a new code.');
-                return;
-            }
-
             if (submitBtn) {
                 submitBtn.disabled = true;
                 submitBtn.textContent = 'Verifying Code...';
             }
 
-            const res = await api.apiFetch('/auth/register/verify/otp', {
+            const res = await api.apiFetch('/auth/verify-email', {
                 method: 'POST',
                 public: true,
-                body: JSON.stringify({ username: pendingEmail, ulid, otp: otpVal })
+                body: JSON.stringify({ email: pendingEmail, otp: otpVal })
             });
 
             if (!res?.ok) {
@@ -230,7 +215,6 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             sessionStorage.removeItem('pending_verification_email');
-            sessionStorage.removeItem('pending_verification_ulid');
 
             showAlert('Email verified successfully! Redirecting to sign in...', 'success');
             setTimeout(() => {
@@ -252,19 +236,15 @@ document.addEventListener('DOMContentLoaded', () => {
                 const originalText = resendBtn.textContent;
                 resendBtn.textContent = 'Sending...';
 
-                const res = await api.apiFetch('/auth/register/resend/otp', {
+                const res = await api.apiFetch('/auth/verify-email/send', {
                     method: 'POST',
                     public: true,
-                    body: JSON.stringify({ username: pendingEmail })
+                    body: JSON.stringify({ email: pendingEmail })
                 });
 
                 if (!res?.ok) {
                     showAlert(res?.data?.message || 'Failed to resend code. Please try again.');
                 } else {
-                    const newUlid = res.data?.data?.ulid;
-                    if (newUlid) {
-                        sessionStorage.setItem('pending_verification_ulid', newUlid);
-                    }
                     showAlert(`A new verification code has been sent to ${pendingEmail}.`, 'success');
                 }
 
@@ -297,10 +277,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 submitBtn.textContent = 'Sending Code...';
             }
 
-            const res = await api.apiFetch('/auth/forgot-password', {
+            const res = await api.apiFetch('/auth/password/forgot', {
                 method: 'POST',
                 public: true,
-                body: JSON.stringify({ username: email })
+                body: JSON.stringify({ email })
             });
 
             if (!res?.ok) {
@@ -312,10 +292,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
 
-            const ulid = res.data?.data?.ulid;
-            if (ulid) {
-                sessionStorage.setItem('pending_reset_ulid', ulid);
-            }
             sessionStorage.setItem('pending_reset_email', email);
 
             showAlert('Verification code sent! Redirecting to password reset...', 'success');
@@ -364,8 +340,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
 
-            if (newPassword.length < 6) {
-                showAlert('New password must be at least 6 characters.');
+            if (newPassword.length < 8) {
+                showAlert('New password must be at least 8 characters.');
                 return;
             }
 
@@ -374,25 +350,18 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
 
-            const ulid = sessionStorage.getItem('pending_reset_ulid');
-            if (!ulid) {
-                showAlert('No active reset session. Click "Resend OTP" to request a new code.');
-                return;
-            }
-
             if (submitBtn) {
                 submitBtn.disabled = true;
                 submitBtn.textContent = 'Resetting Password...';
             }
 
-            const res = await api.apiFetch('/auth/forgot-password/verify/otp', {
+            const res = await api.apiFetch('/auth/password/reset', {
                 method: 'POST',
                 public: true,
                 body: JSON.stringify({
-                    username: resetEmail,
-                    ulid,
+                    email: resetEmail,
                     otp,
-                    newPassword
+                    password: newPassword
                 })
             });
 
@@ -406,7 +375,6 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             sessionStorage.removeItem('pending_reset_email');
-            sessionStorage.removeItem('pending_reset_ulid');
 
             showAlert('Password reset successfully! Redirecting to sign in...', 'success');
             setTimeout(() => {
@@ -428,19 +396,15 @@ document.addEventListener('DOMContentLoaded', () => {
                 const originalText = resendResetBtn.textContent;
                 resendResetBtn.textContent = 'Sending...';
 
-                const res = await api.apiFetch('/auth/forgot-password/resend/otp', {
+                const res = await api.apiFetch('/auth/password/forgot', {
                     method: 'POST',
                     public: true,
-                    body: JSON.stringify({ username: resetEmail })
+                    body: JSON.stringify({ email: resetEmail })
                 });
 
                 if (!res?.ok) {
                     showAlert(res?.data?.message || 'Failed to resend code. Please try again.');
                 } else {
-                    const newUlid = res.data?.data?.ulid;
-                    if (newUlid) {
-                        sessionStorage.setItem('pending_reset_ulid', newUlid);
-                    }
                     showAlert(`A new password reset code has been sent to ${resetEmail}.`, 'success');
                 }
 

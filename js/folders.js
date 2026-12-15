@@ -10,16 +10,7 @@ TodoApp.folders = (() => {
     let folders = [];
     let activeFolderId = null;
 
-    const loadCached = () => {
-        try {
-            const raw = localStorage.getItem(STORAGE_KEYS.CACHED_FOLDERS);
-            if (raw) folders = JSON.parse(raw);
-        } catch (_) {}
-
-        if (!Array.isArray(folders) || folders.length === 0) {
-            folders = [{ id: 0, name: 'Inbox', is_default: true }];
-        }
-
+    const loadActiveFolderId = () => {
         const saved = localStorage.getItem(STORAGE_KEYS.ACTIVE_FOLDER_ID);
         if (saved !== null && saved !== undefined && saved !== '') {
             const parsed = parseInt(saved, 10);
@@ -27,16 +18,10 @@ TodoApp.folders = (() => {
                 activeFolderId = parsed;
             }
         }
-
-        if (activeFolderId === null || !folders.some(f => f.id === activeFolderId)) {
-            const def = folders.find(f => f.is_default) || folders[0];
-            activeFolderId = def ? def.id : 0;
-        }
     };
 
-    const saveCache = () => {
+    const saveActiveFolderId = () => {
         try {
-            localStorage.setItem(STORAGE_KEYS.CACHED_FOLDERS, JSON.stringify(folders));
             localStorage.setItem(STORAGE_KEYS.ACTIVE_FOLDER_ID, activeFolderId !== null ? String(activeFolderId) : '');
         } catch (_) {}
     };
@@ -119,7 +104,7 @@ TodoApp.folders = (() => {
 
         const nextIndex = (currentIndex + direction + folders.length) % folders.length;
         activeFolderId = folders[nextIndex].id;
-        saveCache();
+        saveActiveFolderId();
         updateFolderHeader();
         if (typeof onSwitch === 'function') onSwitch(activeFolderId);
     };
@@ -152,7 +137,7 @@ TodoApp.folders = (() => {
                 const existing = folders.find(f => f.name.toLowerCase() === name.toLowerCase());
                 if (existing) {
                     activeFolderId = existing.id;
-                    saveCache();
+                    saveActiveFolderId();
                     updateFolderHeader();
                     closeFoldersModal();
                     if (typeof onFolderChange === 'function') onFolderChange(activeFolderId);
@@ -176,7 +161,7 @@ TodoApp.folders = (() => {
                     const created = folders.find(f => f.name.toLowerCase() === name.toLowerCase());
                     if (created) activeFolderId = created.id;
 
-                    saveCache();
+                    saveActiveFolderId();
                     updateFolderHeader();
                     renderFolderCards(getTodos());
                     closeFoldersModal();
@@ -217,7 +202,7 @@ TodoApp.folders = (() => {
                             activeFolderId = defaultFolder.id;
                         }
 
-                        saveCache();
+                        saveActiveFolderId();
                         updateFolderHeader();
                         renderFolderCards(currentTodos);
                         if (typeof onFolderChange === 'function') onFolderChange(activeFolderId);
@@ -233,7 +218,7 @@ TodoApp.folders = (() => {
                     const selectedFolderId = parseInt(card.dataset.folderId, 10);
                     if (!isNaN(selectedFolderId) && selectedFolderId !== activeFolderId) {
                         activeFolderId = selectedFolderId;
-                        saveCache();
+                        saveActiveFolderId();
                         updateFolderHeader();
                         if (typeof onFolderChange === 'function') onFolderChange(activeFolderId);
                     }
@@ -244,8 +229,7 @@ TodoApp.folders = (() => {
     };
 
     return {
-        loadCached,
-        saveCache,
+        loadActiveFolderId,
         getActiveFolder,
         updateFolderHeader,
         renderFolderCards,
@@ -254,9 +238,9 @@ TodoApp.folders = (() => {
         cycleFolder,
         bindFolderEvents,
         getFolders: () => folders,
-        setFolders: (newFolders) => { folders = newFolders; saveCache(); },
+        setFolders: (newFolders) => { folders = newFolders; },
         getActiveFolderId: () => activeFolderId,
-        setActiveFolderId: (id) => { activeFolderId = id; saveCache(); updateFolderHeader(); }
+        setActiveFolderId: (id) => { activeFolderId = id; saveActiveFolderId(); updateFolderHeader(); }
     };
 })();
 

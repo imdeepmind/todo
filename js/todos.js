@@ -4,24 +4,9 @@
 window.TodoApp = window.TodoApp || {};
 
 TodoApp.todos = (() => {
-    const { STORAGE_KEYS } = TodoApp.config;
     const { api, tags } = TodoApp;
 
     let todos = [];
-
-    const loadCached = () => {
-        try {
-            const raw = localStorage.getItem(STORAGE_KEYS.CACHED_TODOS);
-            if (raw) todos = JSON.parse(raw);
-        } catch (_) {}
-        if (!Array.isArray(todos)) todos = [];
-    };
-
-    const saveCache = () => {
-        try {
-            localStorage.setItem(STORAGE_KEYS.CACHED_TODOS, JSON.stringify(todos));
-        } catch (_) {}
-    };
 
     const renderTodos = (activeFolderId) => {
         const todoList = document.getElementById('todo-list');
@@ -139,7 +124,6 @@ TodoApp.todos = (() => {
                     api.syncTagsForTodo(createdTodo.id, title).catch(console.error);
                 }
 
-                saveCache();
                 closeTodoModal();
                 if (typeof onTodoChange === 'function') onTodoChange();
             } else {
@@ -173,7 +157,6 @@ TodoApp.todos = (() => {
                             if (newState) todoItem.classList.add('completed');
                             else todoItem.classList.remove('completed');
                         }
-                        saveCache();
 
                         const res = await api.updateTodoStatus(todoId, newState);
                         if (!res?.ok) {
@@ -183,7 +166,6 @@ TodoApp.todos = (() => {
                                 if (previousState) todoItem.classList.add('completed');
                                 else todoItem.classList.remove('completed');
                             }
-                            saveCache();
                             api.showToast('Failed to update task status.', 'error');
                         }
                     }
@@ -205,7 +187,6 @@ TodoApp.todos = (() => {
                         if (res?.ok) {
                             setTimeout(() => {
                                 todos = todos.filter(t => t.id !== todoId);
-                                saveCache();
                                 if (typeof onTodoChange === 'function') onTodoChange();
                             }, 280);
                         } else {
@@ -233,7 +214,6 @@ TodoApp.todos = (() => {
                 if (res?.ok) {
                     setTimeout(() => {
                         todos = todos.filter(t => t.folder_id !== activeFolder.id);
-                        saveCache();
                         if (typeof onTodoChange === 'function') onTodoChange();
                     }, 280);
                 } else {
@@ -248,14 +228,12 @@ TodoApp.todos = (() => {
     };
 
     return {
-        loadCached,
-        saveCache,
         renderTodos,
         openTodoModal,
         closeTodoModal,
         bindTodoEvents,
         getTodos: () => todos,
-        setTodos: (newTodos) => { todos = newTodos; saveCache(); }
+        setTodos: (newTodos) => { todos = newTodos; }
     };
 })();
 
